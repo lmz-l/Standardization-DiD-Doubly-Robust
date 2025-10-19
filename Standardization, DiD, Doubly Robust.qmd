@@ -1,0 +1,387 @@
+---
+title: "Standardization, DiD, Doubly Robust"
+author: "Mingzhe Liu"
+format: html
+editor: visual
+---
+
+# 1
+
+```{r}
+library(boot)
+doublewhatifdat <- read.csv("~/doublewhatifdat.csv")
+#for AD0
+standatt.r <- function (data, ids)
+{
+  dat <- data[ids, ]
+  # Compute the expected value of AD0 given A=1
+  EHA <- mean(dat$AD0[dat$A == 1])
+  # Fit the outcome model
+  beta <- lm(VL1 ~ A * AD0, data = dat)$coef
+  # Compute the expected potential outcomes given A=1
+  EY0A <- beta[1] + beta[3] * EHA
+  EY1A <- beta[1] + beta[2] + beta[3] * EHA + beta[4] * EHA
+  rd <- EY1A - EY0A
+  rr <- (EY1A / EY0A)
+  c(EY0A, EY1A, rd, rr)
+}
+
+bootstandatt.r <- function ()
+{
+  stand.out <- boot(data = doublewhatifdat,
+  statistic = standatt.r,
+  R = 1000)
+  stand.est <- stand.out$t0
+  stand.SE <- apply(stand.out$t, 2, sd)
+  stand.lci <- stand.est - 1.96 * stand.SE
+  stand.uci <- stand.est + 1.96 * stand.SE
+  list(
+    stand.est = stand.est,
+    stand.SE = stand.SE,
+    stand.lci = stand.lci,
+    stand.uci = stand.uci
+  )
+}
+
+
+
+bootstandatt.r()
+
+
+```
+
+```{r}
+#for VL0
+standatt.r <- function (data, ids)
+{
+dat <- data[ids, ]
+# Compute the expected value of H given A=1
+EHA <- mean(dat$VL0[dat$A == 1])
+# Fit the outcome model
+beta <- lm(VL1 ~ A * VL0, data = dat)$coef
+# Compute the expected potential outcomes given A=1
+EY0A <- beta[1] + beta[3] * EHA
+EY1A <- beta[1] + beta[2] + beta[3] * EHA + beta[4] * EHA
+rd <- EY1A - EY0A
+rr <- (EY1A / EY0A)
+c(EY0A, EY1A, rd, rr)
+}
+
+bootstandatt.r <- function ()
+{
+  stand.out <- boot(data = doublewhatifdat,
+  statistic = standatt.r,
+  R = 1000)
+  stand.est <- stand.out$t0
+  stand.SE <- apply(stand.out$t, 2, sd)
+  stand.lci <- stand.est - 1.96 * stand.SE
+  stand.uci <- stand.est + 1.96 * stand.SE
+  list(
+    stand.est = stand.est,
+    stand.SE = stand.SE,
+    stand.lci = stand.lci,
+    stand.uci = stand.uci
+  )
+}
+
+bootstandatt.r()
+```
+
+## did
+
+```{r}
+mklong.r <- function(dat = doublewhatifdat)
+{
+# Set up the dataset
+longdat <-
+data.frame(
+"Y" = rep(0, 2 * nrow(dat)),
+"A" = rep(dat[, "A"], each = 2),
+"time" = rep(c(0, 1), times = nrow(dat))
+)
+# Insert Y_0
+longdat$Y[c(TRUE, FALSE)] <- dat[, "VL0"]
+# Insert Y_1
+longdat$Y[c(FALSE, TRUE)] <- dat[, "VL1"]
+longdat
+}
+longdat <- mklong.r()
+head(longdat)
+
+```
+
+```{r}
+didlinear.r <-
+function(data = doublewhatifdat,
+ids = c(1:nrow(doublewhatifdat)))
+{
+dat <- data[ids, ]
+# Make the long form dataset
+dat <- mklong.r(dat)
+# Fit the linear DiD model
+beta <- lm(Y ~ A + time + A * time, data = dat)$coef
+# Extract the risk difference
+rd <- beta[4]
+# Estimate E(Y(1)|A=1)
+EY1 <- mean(dat$Y[(dat$A == 1) & (dat$time == 1)])
+# Estimate E(Y(0)|A=1)
+EY0 <- EY1 - rd
+# Estimate the other effect measures
+logrr <- log(EY1) - log(EY0)
+logor <- log(EY1) - log(1 - EY1) - log(EY0) + log(1 - EY0)
+c(EY0, EY1, rd, logrr, logor)
+}
+```
+
+```{r}
+bootdid.r <- function ()
+{
+stand.out <- boot(data = doublewhatifdat,
+statistic = didlinear.r,
+R = 1000)
+stand.est <- stand.out$t0
+  stand.SE <- apply(stand.out$t, 2, sd)
+stand.lci <- stand.est - 1.96 * stand.SE
+stand.uci <- stand.est + 1.96 * stand.SE
+list(
+stand.est = stand.est,
+stand.SE = stand.SE,
+stand.lci = stand.lci,
+stand.uci = stand.uci
+)
+}
+
+bootdid.r()
+```
+
+According to the reuslt, the two methods generate similiar result.
+
+# 2
+
+## 6.1
+
+```{r}
+brfss <- read.csv("~/brfss.csv")
+brfsslt65<-brfss[brfss$gt65==0,]
+
+fluout.r<-function(data=brfsslt65,ids=c(1:nrow(brfsslt65)))
+{
+dat<-data[ids,]
+lmod<-glm(flushot~insured+rural+female+whitenh+blacknh+hisp+multinh+gthsedu,
+family=binomial,data=dat)
+dat0<-dat1<-dat
+dat0$insured<-0
+dat1$insured<-1
+EYhat0<-predict(lmod,newdata=dat0,type="response")
+EYhat1<-predict(lmod,newdata=dat1,type="response")
+EY0<-mean(EYhat0)
+EY1<-mean(EYhat1)
+rd<-EY1-EY0
+rr<-(EY1/EY0)
+or<-(EY1*(1-EY0)/(EY0*(1-EY1)))
+c(EY0,EY1,rd,rr,or)
+}
+
+boot6.1 <- function ()
+{
+  stand.out <- boot(data = brfsslt65,
+  statistic = fluout.r,
+  R = 5)
+  stand.est <- stand.out$t0
+  stand.SE <- apply(stand.out$t, 2, sd)
+  stand.lci <- stand.est - 1.96 * stand.SE
+  stand.uci <- stand.est + 1.96 * stand.SE
+  list(
+    stand.est = stand.est,
+    stand.SE = stand.SE,
+    stand.lci = stand.lci,
+    stand.uci = stand.uci
+  )
+}
+boot6.1()
+```
+
+## 6.2
+
+```{r}
+standexp <- function(data=brfsslt65,ids=c(1:nrow(brfsslt65))) {
+    dat <- data[ids, ]
+    # Estimate the parametric exposure model (logistic regression for insurance status)
+    e <- fitted(glm(insured ~ rural + female + whitenh + blacknh + hisp + multinh + gthsedu, family = binomial, data = dat))
+    # Compute the weights
+    dat$W <- (1 / e) * dat$insured + (1 / (1 - e)) * (1 - dat$insured)
+    # Fit the weighted linear model for the flushot outcome
+    beta <- glm(flushot ~ insured, data = dat, weights = W)$coef
+    # Estimate the expected potential outcomes
+    EY0 <- beta[1]
+    EY1 <- beta[1] + beta[2]
+    # Estimate the effect measures
+    rd <- EY1 - EY0
+    rr <- EY1 / EY0
+    or <- (EY1 * (1 - EY0)) / (EY0 * (1 - EY1))
+    c(EY0, EY1, rd, rr, or)
+}
+
+boot6.2 <- function ()
+{
+  stand.out <- boot(data = brfsslt65,
+  statistic = standexp,
+  R = 5)
+  stand.est <- stand.out$t0
+  stand.SE <- apply(stand.out$t, 2, sd)
+  stand.lci <- stand.est - 1.96 * stand.SE
+  stand.uci <- stand.est + 1.96 * stand.SE
+  list(
+    stand.est = stand.est,
+    stand.SE = stand.SE,
+    stand.lci = stand.lci,
+    stand.uci = stand.uci
+  )
+}
+
+boot6.2()
+```
+
+## 6.3
+
+```{r}
+fludr.r<-function(data=brfsslt65,ids=c(1:nrow(brfsslt65)))
+{
+dat<-data[ids,]
+e<-fitted(glm(insured~rural+female+whitenh+blacknh+
+hisp+multinh+gthsedu,family=binomial,data=dat))
+lmod<-glm(flushot~insured+rural+female+whitenh+blacknh+hisp+multinh+gthsedu,
+family=binomial,data=dat)
+dat0<-dat1<-dat
+dat0$insured<-0
+dat1$insured<-1
+EYhat0<-predict(lmod,newdata=dat0,type="response")
+EYhat1<-predict(lmod,newdata=dat1,type="response")
+EY0<-mean(dat$flushot*(1-dat$insured)/(1-e)+EYhat0*(e-dat$insured)/(1-e))
+EY1<-mean(dat$flushot*(dat$insured/e) - EYhat1*(dat$insured-e)/e)
+rd<-EY1-EY0
+rr<-(EY1/EY0)
+or<-(EY1*(1-EY0)/(EY0*(1-EY1)))
+c(EY0,EY1,rd,rr,or)
+}
+
+boot6.3 <- function ()
+{
+  stand.out <- boot(data = brfsslt65,
+  statistic = fludr.r,
+  R = 5)
+  stand.est <- stand.out$t0
+  stand.SE <- apply(stand.out$t, 2, sd)
+  stand.lci <- stand.est - 1.96 * stand.SE
+  stand.uci <- stand.est + 1.96 * stand.SE
+  list(
+    stand.est = stand.est,
+    stand.SE = stand.SE,
+    stand.lci = stand.lci,
+    stand.uci = stand.uci
+  )
+}
+
+boot6.3()
+```
+
+The three methods generate similar result. They are consistent.
+
+# 3
+
+```{r}
+sepsisb <- read.csv("~/sepsisb.csv")
+mklongsb.r<- function(dat=sepsisb)
+{
+longdat<-NULL
+for (i in 1:nrow(dat))
+{
+Zubrod<-dat[i,"Zubrodbase"]
+A<-dat[i,"shock"]
+time<-0
+longdat<-rbind(longdat,c(Zubrod,A,time))
+Zubrod<-dat[i,"Zubrod1yr"]
+A<-dat[i,"shock"]
+time<-1
+longdat<-rbind(longdat,c(Zubrod,A,time))
+}
+dimnames(longdat)[[2]]<-c("Zubrod","A","time")
+data.frame(longdat)
+}
+
+did.r<-function(data=sepsisb,ids=c(1:nrow(sepsisb)))
+{
+dat<-data[ids,]
+dat<-mklongsb.r(dat)
+beta<-lm(Zubrod~A+time+A*time,data=dat)$coef
+rd<-beta[4]
+beta<-glm(Zubrod~A+time+A*time,data=dat,family=poisson)$coef
+rr<-beta[4]
+beta<-glm(Zubrod~A+time+A*time,data=dat,family=binomial)$coef
+or<-beta[4]
+c(rd,rr,or)
+}
+
+standatt.r<-function(data=sepsisb,ids=c(1:nrow(sepsisb)))
+{
+dat<-data[ids,]
+dat$A<-dat$shock
+dat$H<-dat$Zubrodbase
+dat$Y<-dat$Zubrod1yr
+EHA<-mean(dat$H[dat$A==1])
+beta<-lm(Y~A*H,data=dat)$coef
+EY0A<-beta[1]+beta[3]*EHA
+EY1A<-beta[1]+beta[2]+beta[3]*EHA+beta[4]*EHA
+rd<-EY1A-EY0A
+rr<-(EY1A/EY0A)
+or<-(EY1A*(1-EY0A)/(EY0A*(1-EY1A)))
+c(EY0A,EY1A,rd,rr,or)
+}
+
+
+
+```
+
+```{r}
+# for did
+boot_did <- function ()
+{
+  stand.out <- boot(data = sepsisb,
+  statistic = did.r,
+  R = 10)
+  stand.est <- stand.out$t0
+  stand.SE <- apply(stand.out$t, 2, sd)
+  stand.lci <- stand.est - 1.96 * stand.SE
+  stand.uci <- stand.est + 1.96 * stand.SE
+  list(
+    stand.est = stand.est,
+    stand.SE = stand.SE,
+    stand.lci = stand.lci,
+    stand.uci = stand.uci
+  )
+}
+boot_did()
+```
+
+```{r}
+boot_st <- function ()
+{
+  stand.out <- boot(data = sepsisb,
+  statistic = standatt.r,
+  R = 10)
+  stand.est <- stand.out$t0
+  stand.SE <- apply(stand.out$t, 2, sd)
+  stand.lci <- stand.est - 1.96 * stand.SE
+  stand.uci <- stand.est + 1.96 * stand.SE
+  list(
+    stand.est = stand.est,
+    stand.SE = stand.SE,
+    stand.lci = stand.lci,
+    stand.uci = stand.uci
+  )
+}
+
+boot_st()
+```
+
+The result shows standardized ATT has stronger effects than the DiD.
