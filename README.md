@@ -1,0 +1,1 @@
+This project implements and compares multiple causal inference methodologies for estimating Average Treatment Effects on the Treated (ATT) across different epidemiological datasets. The study evaluates the consistency and performance of various statistical approaches including standardization, difference-in-differences, and doubly robust methods.
